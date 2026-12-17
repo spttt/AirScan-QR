@@ -3,310 +3,425 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>跨网传输助手（AirScan-QR）</title>
+    <title>AirScan-QR Fountain (喷泉码版)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
-    <script src="https://unpkg.com/html5-qrcode"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         body { font-family: system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
-        .qr-canvas-wrapper { display: flex; justify-content: center; padding: 20px; background: white; border-radius: 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.1); }
-        canvas#qr-canvas { width: 100% !important; max-width: 350px; height: auto !important; }
-        .dot { width: calc(10% - 4.5px); aspect-ratio: 1; border-radius: 4px; background: #f1f5f9; transition: all 0.2s; }
-        .dot.received { background: #10b981; box-shadow: 0 0 8px rgba(16,185,129,0.3); }
-        .missing-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; padding: 6px; background: #fff1f2; color: #e11d48; border-radius: 10px; font-size: 13px; font-weight: 800; margin: 4px; border: 1px solid #ffe4e6; cursor: pointer; }
-        input[type=range] { -webkit-appearance: none; background: transparent; }
-        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 8px; background: #e2e8f0; border-radius: 4px; }
-        input[type=range]::-webkit-slider-thumb { height: 26px; width: 26px; border-radius: 50%; background: #2563eb; -webkit-appearance: none; margin-top: -9px; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        .qr-matrix { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; min-height: 100vh; min-height: 100dvh; gap: 12px; background: white; padding: 12px; border-radius: 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.1); }
+        .qr-matrix canvas { width: min(100%, 42vh); width: min(100%, 42dvh, calc(50dvh - 18px)); height: auto; margin: auto; border-radius: 8px; }
+        #reader { max-width: calc(100vh - 112px); max-width: calc(100dvh - 112px); }
+        .progress-bar { transition: width 0.3s ease; }
+        .tab-active { background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.05); color: #2563eb; }
     </style>
 </head>
-<body class="bg-gray-50 min-h-screen text-slate-900 pb-20">
+<body class="bg-gray-50 min-h-screen text-slate-900">
 
 <div class="max-w-xl mx-auto px-4 pt-8">
     <div class="flex justify-between items-center mb-8">
-        <h1 class="text-2xl font-black text-slate-800 tracking-tighter">QR 传输专家</h1>
-        <div class="bg-gray-200 p-1 rounded-2xl flex text-sm font-bold shadow-inner">
-            <button id="tab-s" onclick="switchTab('send')" class="px-6 py-2 rounded-xl bg-white shadow-sm text-blue-600 transition-all">发送</button>
-            <button id="tab-r" onclick="switchTab('receive')" class="px-6 py-2 rounded-xl text-slate-500 transition-all">接收</button>
+        <h1 class="text-2xl font-black text-slate-800 tracking-tighter">AirScan <span class="text-blue-600">Fountain</span></h1>
+        <div class="bg-gray-200 p-1 rounded-2xl flex text-sm font-bold shadow-inner w-48">
+            <button id="tab-s" onclick="switchTab('send')" class="flex-1 py-2 rounded-xl tab-active">发送</button>
+            <button id="tab-r" onclick="switchTab('receive')" class="flex-1 py-2 rounded-xl text-slate-500">接收</button>
         </div>
     </div>
 
     <div id="panel-send" class="space-y-4">
         <div class="bg-white p-6 rounded-[2rem] shadow-sm border border-gray-100">
-            <div class="relative">
-                <textarea id="inputText" class="w-full p-5 bg-gray-50 border-2 border-dashed border-gray-200 rounded-2xl h-32 focus:border-blue-500 outline-none text-sm" placeholder="输入内容..."></textarea>
-                <div id="fileCard" class="hidden absolute inset-0 bg-white border-2 border-blue-50 flex flex-col items-center justify-center p-4 rounded-2xl">
-                    <p id="f-name" class="text-sm font-bold text-blue-600 text-center px-6 mb-2 w-full break-all"></p>
-                    <button onclick="resetFile()" class="text-xs font-bold text-red-500 underline uppercase">取消文件</button>
-                </div>
+            <textarea id="inputText" class="w-full p-5 bg-gray-50 border-2 border-dashed border-gray-200 rounded-2xl h-32 focus:border-blue-500 outline-none text-sm mb-4" placeholder="输入文字或选择文件..."></textarea>
+
+            <div id="fileInfo" class="hidden mb-4 p-4 bg-blue-50 rounded-2xl flex justify-between items-center">
+                <span id="fileName" class="text-xs font-bold text-blue-700 truncate mr-4"></span>
+                <button onclick="resetFile()" class="text-xs font-bold text-red-500">取消</button>
             </div>
-            <div class="mt-4 space-y-4 px-2">
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-bold text-slate-500">速度: <span id="fpsVal" class="text-blue-600 font-mono">12</span> FPS</span>
-                    <input type="range" id="fpsRange" min="1" max="30" value="12" class="w-1/2" oninput="state.fps=this.value; document.getElementById('fpsVal').innerText=this.value; if(state.isSending) restartTimer();">
+
+            <div class="mb-4 px-2">
+                <div class="flex items-center justify-between gap-4">
+                    <label for="fpsRange" class="text-xs font-bold text-slate-500">发送速度: <span id="fpsVal" class="text-blue-600 font-mono">6</span> FPS</label>
+                    <input type="range" id="fpsRange" min="1" max="15" step="1" value="6" aria-describedby="fpsHint" class="w-1/2" oninput="setSendingFps(this.value)">
                 </div>
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-bold text-slate-500">单帧: <span id="sizeVal" class="text-indigo-600 font-mono">350</span> BYTE</span>
-                    <input type="range" id="sizeRange" min="200" max="800" step="10" value="350" class="w-1/2" oninput="state.chunkSize=this.value; document.getElementById('sizeVal').innerText=this.value; if(state.isSending) prepareSending(true);">
-                </div>
+                <p id="fpsHint" class="mt-2 text-xs text-slate-400">老摄像头可调至 3–5 FPS，发送中也可调整。</p>
             </div>
-            <div class="grid grid-cols-2 gap-4 mt-6">
+
+            <div class="grid grid-cols-2 gap-4">
                 <button onclick="document.getElementById('fileInput').click()" class="py-4 bg-gray-100 rounded-2xl font-bold text-sm">📎 选文件</button>
                 <input type="file" id="fileInput" class="hidden">
-                <button onclick="prepareSending()" class="py-4 bg-blue-600 text-white rounded-2xl font-bold text-sm shadow-xl active:scale-95 transition-all">🚀 开始发送</button>
+                <button id="btnStart" onclick="startSending()" class="py-4 bg-blue-600 text-white rounded-2xl font-bold text-sm shadow-xl">🚀 开始喷泉发射</button>
             </div>
         </div>
-        <div id="playerBox" class="hidden bg-white p-6 rounded-[2.5rem] shadow-2xl border border-gray-50">
-            <div class="text-center mb-6">
-                <div class="text-5xl font-mono font-black text-slate-900">
-                    <span id="curFrameNum" class="text-blue-600">0</span><span class="text-gray-200">/</span><span id="totalFrameNum">0</span>
-                </div>
+
+        <div id="playerBox" class="hidden space-y-4">
+            <div class="bg-white p-6 rounded-[2rem] text-center">
+                <p class="text-xs font-black text-slate-400 uppercase tracking-widest mb-1">正在循环生成随机喷泉包</p>
+                <div id="sendStats" class="text-2xl font-mono font-black text-blue-600">0 Chunks</div>
+                <button onclick="stopSending()" class="mt-4 px-8 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold">停止发送</button>
             </div>
-            <div class="qr-canvas-wrapper"><canvas id="qr-canvas"></canvas></div>
-            <div class="mt-10 space-y-8">
-                <input type="range" id="frameSlider" min="0" max="0" value="0" class="w-full" oninput="manualSeek(this.value)">
-                <div class="flex gap-4">
-                    <button onclick="step(-1)" class="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center">◀</button>
-                    <button id="btnPause" onclick="togglePause()" class="flex-1 bg-slate-900 text-white rounded-2xl font-black uppercase text-sm">暂停 / 播放</button>
-                    <button onclick="step(1)" class="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center">▶</button>
-                </div>
+            <div class="qr-matrix" id="qrContainer">
+                <canvas id="qr0"></canvas>
+                <canvas id="qr1"></canvas>
             </div>
         </div>
     </div>
 
-    <div id="panel-receive" class="hidden space-y-4">
+    <div id="panel-receive" class="hidden space-y-4 pb-20">
         <div class="bg-white p-6 rounded-[2rem] shadow-sm">
-            <div id="reader" class="w-full aspect-square rounded-3xl bg-slate-900 overflow-hidden mb-6 flex items-center justify-center">
-                <p id="readerPlaceholder" class="text-slate-500 text-xs italic">等待启动扫描...</p>
+            <div id="reader" class="w-full aspect-square rounded-3xl bg-slate-900 overflow-hidden mx-auto flex items-center justify-center relative">
+                <video id="rv" class="hidden absolute inset-0 w-full h-full object-cover"></video>
+                <canvas id="rc" class="hidden absolute inset-0 w-full h-full"></canvas>
+
+                <p id="readerPlaceholder" class="text-slate-500 text-xs italic w-full text-center px-4">等待启动...</p>
             </div>
-            <div class="grid grid-cols-2 gap-3 mb-8">
-                <button id="btnScan" onclick="toggleScan()" class="py-4 bg-blue-600 text-white rounded-2xl font-bold shadow-lg text-sm">📷 摄像头</button>
-                <button id="btnScreen" onclick="toggleScreenScan()" class="py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg text-sm">🖥️ 屏幕录制</button>
-                <button onclick="location.reload()" class="col-span-2 py-3 bg-gray-100 text-slate-500 rounded-2xl font-bold text-xs">重置所有状态</button>
-            </div>
-            <div class="space-y-4">
-                <div id="taskInfo" class="hidden p-4 bg-blue-50 rounded-2xl border border-blue-100">
-                    <p class="text-[10px] font-black text-blue-400 mb-1 uppercase">当前文件名</p>
-                    <p id="recvFileName" class="text-sm font-bold text-blue-800 break-all"></p>
+
+            <div id="recvProgress" class="hidden mt-3 space-y-2">
+                <div class="w-full h-4 bg-gray-100 rounded-full overflow-hidden">
+                    <div id="progressBar" class="progress-bar h-full bg-blue-600 w-0"></div>
                 </div>
-                <div class="p-5 bg-red-50 rounded-3xl border border-red-100">
-                    <div class="flex justify-between items-center mb-4">
-                        <span class="text-xs font-black text-red-400 uppercase">进度统计</span>
-                        <span id="recvStats" class="bg-red-200 text-red-700 px-3 py-1 rounded-full text-xs font-bold font-mono">0/0</span>
+                <div class="flex justify-between items-end">
+                    <div>
+                        <p id="recvName" class="text-sm font-black text-slate-800 break-all"></p>
+                        <p id="recvRank" class="text-[10px] font-bold text-blue-500">有效数据: 0/0 · 已还原: 0/0</p>
                     </div>
-                    <div id="missingList" class="flex flex-wrap text-slate-300 text-xs italic">— 待扫码 —</div>
+                    <div class="text-right">
+                        <span id="pctText" class="text-3xl font-mono font-black text-slate-900">0</span><span class="text-sm font-bold text-slate-400">%</span>
+                    </div>
                 </div>
-                <div id="recvGrid" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 mt-6">
+                <button onclick="startScanner('environment')" class="py-4 bg-blue-600 text-white rounded-2xl font-bold text-sm shadow-lg">📷 扫码接收</button>
+                <button onclick="startScreenScanner()" class="py-4 bg-indigo-600 text-white rounded-2xl font-bold text-sm shadow-lg">🖥️ 录屏接收</button>
             </div>
         </div>
+
         <div id="successCard" class="hidden bg-emerald-600 p-8 rounded-[2.5rem] text-white shadow-2xl text-center">
-            <p id="res-name-full" class="text-xs font-bold opacity-80 mb-6 break-all"></p>
+            <h3 class="font-black text-xl mb-2">🎉 接收完成</h3>
+            <p id="finInfo" class="text-xs opacity-80 mb-6"></p>
             <p class="text-xs opacity-80 mb-4">切换到「发送」即可转发本次内容</p>
             <div id="textResult" class="hidden mb-4">
                 <textarea id="receivedText" aria-label="接收到的文本" readonly spellcheck="false" rows="8" class="w-full p-4 rounded-2xl bg-white text-slate-900 text-left text-sm max-h-96"></textarea>
                 <button id="copyBtn" onclick="copyReceivedText()" class="w-full mt-4 py-4 bg-white text-emerald-700 rounded-2xl font-black">复制文本</button>
                 <p id="copyStatus" role="status" class="text-xs mt-3"></p>
             </div>
-            <button id="dlBtn" class="w-full py-5 bg-white text-emerald-700 rounded-2xl font-black shadow-lg">立即下载文件</button>
+            <button id="dlBtn" class="w-full py-5 bg-white text-emerald-700 rounded-2xl font-black shadow-lg">立即保存文件</button>
         </div>
     </div>
 </div>
 
 <script>
-let state = { isSending: false, isPaused: false, frameIdx: 0, chunks: [], fileName: "", fps: 12, chunkSize: 350, timer: null, tid: "", rawData: null, qr: null };
-let recv = { active: false, scanner: null, received: {}, total: 0, tid: "", startTime: 0, fileName: "", stream: null, mode: null };
-
-window.onload = () => {
-    state.qr = new QRious({ element: document.getElementById('qr-canvas'), size: 350, level: 'L' });
+/* --------- 工具函数 (喷泉码核心) --------- */
+const Utils = {
+    // 线性反馈随机数生成器 (确保发送接收同步)
+    PRNG: (s) => () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; },
+    xor: (a, b) => { for (let i = 0; i < a.length; i++) a[i] ^= b[i]; },
+    u2b: (u8) => btoa(String.fromCharCode.apply(null, u8)),
+    b2u: (str) => {
+        const b = atob(str);
+        const u = new Uint8Array(b.length);
+        for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+        return u;
+    },
+    getDegree: (L, rng) => {
+        const p = rng();
+        if (p < 0.4) return 1;
+        if (p < 0.7) return 2;
+        if (p < 0.9) return Math.min(L, Math.floor(rng() * 10) + 3);
+        return Math.min(L, Math.floor(rng() * L * 0.5) + 2);
+    }
 };
 
-/* --------- 发送端逻辑 --------- */
-function renderFrame() {
-    if (state.chunks.length === 0) return;
-    const cur = state.frameIdx;
-    document.getElementById('curFrameNum').innerText = cur + 1;
-    document.getElementById('totalFrameNum').innerText = state.chunks.length;
-    document.getElementById('frameSlider').max = state.chunks.length - 1;
-    document.getElementById('frameSlider').value = cur;
-    // 在原有五个字段后追加类型，旧接收端仍可按文件接收。
-    const payload = [state.tid, state.fileName, state.chunks.length, cur, state.chunks[cur], state.contentType].join("|");
-    state.qr.value = payload;
+/* --------- 发送端状态 --------- */
+let sender = {
+    chunks: [], qrs: [], timer: null, tid: "",
+    fileName: "", fileSize: 0, chunkSize: 220, fps: 6
+};
+
+function initSender() {
+    for(let i=0; i<2; i++) {
+        sender.qrs[i] = new QRious({ element: document.getElementById(`qr${i}`), size: 600, level: 'L' });
+    }
 }
 
-function prepareSending(isAuto = false) {
-    if(!isAuto) clearInterval(state.timer);
+async function startSending() {
     const text = document.getElementById('inputText').value;
-    state.contentType = state.rawData !== null ? 'file' : 'text';
-    let b64 = state.rawData || (text ? btoa(unescape(encodeURIComponent(text))) : "");
-    if (!b64) return isAuto ? null : alert("请先输入内容或选择文件");
-    if(!isAuto) {
-        state.tid = Math.random().toString(36).substring(2, 5).toUpperCase();
-        state.frameIdx = 0;
+    sender.contentType = sender.rawData ? 'file' : 'text';
+    let dataU8;
+    if (sender.rawData) {
+        dataU8 = sender.rawData;
+    } else if (text) {
+        dataU8 = new TextEncoder().encode(text);
+        sender.fileName = "note_" + Date.now().toString().slice(-4) + ".txt";
+    } else {
+        return alert("请先输入内容");
     }
-    state.fileName = state.fileName || "unnamed_file.txt";
-    state.chunks = [];
-    const size = parseInt(state.chunkSize);
-    for (let i = 0; i < b64.length; i += size) {
-        state.chunks.push(b64.substring(i, i + size));
+
+    sender.fileSize = dataU8.length;
+    sender.chunks = [];
+    for (let i = 0; i < dataU8.length; i += sender.chunkSize) {
+        let chunk = dataU8.slice(i, i + sender.chunkSize);
+        if (chunk.length < sender.chunkSize) {
+            let padded = new Uint8Array(sender.chunkSize);
+            padded.set(chunk);
+            chunk = padded;
+        }
+        sender.chunks.push(chunk);
     }
-    state.isSending = true;
+
+    sender.tid = Math.random().toString(36).slice(-3).toUpperCase();
     document.getElementById('playerBox').classList.remove('hidden');
-    renderFrame();
-    if(!isAuto) restartTimer();
+    document.getElementById('sendStats').innerText = `${sender.chunks.length} Chunks`;
+
+    initSender();
+    clearInterval(sender.timer);
+    sender.timer = setInterval(tick, 1000 / sender.fps);
 }
 
-function restartTimer() {
-    clearInterval(state.timer);
-    state.timer = setInterval(() => {
-        if(state.isPaused) return;
-        state.frameIdx = (state.frameIdx + 1) % state.chunks.length;
-        renderFrame();
-    }, 1000 / state.fps);
-}
-
-/* --------- 接收端逻辑 (核心整合部分) --------- */
-
-// 1. 摄像头扫码
-async function toggleScan() {
-    if(recv.active) { await stopAllScanning(); return; }
-    
-    try {
-        recv.scanner = new Html5Qrcode("reader");
-        await recv.scanner.start({ facingMode: "environment" }, { fps: 25 }, handleDecoded);
-        recv.active = true;
-        recv.mode = 'camera';
-        document.getElementById('btnScan').innerText = "停止扫描";
-    } catch (err) {
-        alert("摄像头启动失败: " + err);
+function setSendingFps(value) {
+    sender.fps = Math.max(1, Math.min(15, parseInt(value, 10) || 6));
+    document.getElementById('fpsVal').innerText = sender.fps;
+    document.getElementById('fpsRange').value = sender.fps;
+    if (sender.timer !== null) {
+        clearInterval(sender.timer);
+        sender.timer = setInterval(tick, 1000 / sender.fps);
     }
 }
 
-// 2. 屏幕扫码 (从附件整合)
-async function toggleScreenScan() {
-    if(recv.active) { await stopAllScanning(); return; }
+function tick() {
+    const L = sender.chunks.length;
+    // 在元数据末尾追加类型，缺少类型的旧数据继续按文件接收。
+    const meta = encodeURIComponent(sender.fileName) + ":" + sender.fileSize + ":" + sender.contentType;
+    // 同时更新上下两个QR
+    for (let i = 0; i < sender.qrs.length; i++) {
+        const seed = Math.floor(Math.random() * 1000000);
+        const rng = Utils.PRNG(seed);
+        const d = Math.min(L, Utils.getDegree(L, rng));
+        const idxs = [];
+        while (idxs.length < d) {
+            let x = Math.floor(rng() * L);
+            if (!idxs.includes(x)) idxs.push(x);
+        }
+        const xorBuf = new Uint8Array(sender.chunkSize);
+        idxs.forEach(idx => Utils.xor(xorBuf, sender.chunks[idx]));
+        // 格式: ID|种子|总块数|数据|元数据
+        sender.qrs[i].value = `${sender.tid}|${seed}|${L}|${Utils.u2b(xorBuf)}|${meta}`;
+    }
+}
 
+function stopSending() {
+    clearInterval(sender.timer);
+    sender.timer = null;
+    document.getElementById('playerBox').classList.add('hidden');
+}
+
+/* --------- 接收端状态 (核心解码) --------- */
+let recv = {
+    active: false, tid: "", total: 0, solved: {}, queue: [],
+    fileName: "", fileSize: 0, startTime: 0, stream: null
+};
+
+async function startScanner(mode) {
+    recv.isFinishing = false;
+    const ph = document.getElementById('readerPlaceholder');
+    ph.innerText = "正在启动摄像头...";
+    recv.active = true;
+    const video = document.getElementById('rv');
     try {
-        recv.stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 20 } });
-        recv.active = true;
-        recv.mode = 'screen';
-        document.getElementById('btnScreen').innerText = "停止录屏";
-
-        const video = document.createElement("video");
-        video.srcObject = recv.stream;
-        video.muted = true;
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode } });
+        video.srcObject = stream;
+        recv.stream = stream;
         await video.play();
+        video.classList.remove('hidden');
+        ph.classList.add('hidden');
+        requestAnimationFrame(scanLoop);
+    } catch (e) { ph.innerText = "摄像头启动失败: " + e.message; }
+}
 
-        const reader = document.getElementById("reader");
-        reader.innerHTML = "";
-        reader.appendChild(video);
+async function startScreenScanner() {
+    recv.isFinishing = false;
+    const ph = document.getElementById('readerPlaceholder');
+    ph.innerText = "请在系统弹窗中选择屏幕...";
+    recv.active = true;
+    const video = document.getElementById('rv');
+    try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        video.srcObject = stream;
+        recv.stream = stream;
+        await video.play();
+        video.classList.remove('hidden');
+        ph.classList.add('hidden');
+        requestAnimationFrame(scanLoop);
+    } catch (e) { ph.innerText = "录屏已取消"; }
+}
 
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+let lastScanTime = 0;
+function scanLoop(timestamp = 0) {
+    if (!recv.active) return;
+    requestAnimationFrame(scanLoop);
+    // 解码最多每秒执行10次，避免相机高帧率时重复扫描同一画面。
+    if (timestamp - lastScanTime < 100) return;
+    lastScanTime = timestamp;
+    const video = document.getElementById('rv');
+    const canvas = document.getElementById('rc');
+    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0);
 
-        const loop = () => {
-            if(!recv.active || recv.mode !== 'screen') return;
-            if(video.readyState === video.HAVE_ENOUGH_DATA){
-                canvas.width = video.videoWidth;
-                canvas.height = video.videoHeight;
-                ctx.drawImage(video, 0, 0);
-                let img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                let code = jsQR(img.data, img.width, img.height);
-                if(code?.data) handleDecoded(code.data);
-            }
-            requestAnimationFrame(loop);
-        };
-        loop();
-        
-        recv.stream.getVideoTracks()[0].onended = () => stopAllScanning();
-
-    } catch (err) {
-        console.error(err);
+        // 两个大码上下排列，分别扫描画面的上半部和下半部。
+        const w = canvas.width, h = canvas.height;
+        const split = Math.floor(h * 0.6);
+        const lowerStart = h - split;
+        function scanRegion(y, height) {
+            const image = ctx.getImageData(0, y, w, height);
+            const code = jsQR(image.data, image.width, image.height);
+            if (code) handleFountainPacket(code.data);
+            return !!code;
+        }
+        const upper = scanRegion(0, split);
+        const lower = scanRegion(lowerStart, split);
+        // A centered QR can straddle both crops when only one code is in view.
+        if (!upper && !lower) scanRegion(0, h);
     }
 }
 
-// 3. 通用停止函数
-async function stopAllScanning() {
-    if(recv.scanner) {
-        await recv.scanner.stop();
-        recv.scanner = null;
-    }
-    if(recv.stream) {
-        recv.stream.getTracks().forEach(t => t.stop());
-        recv.stream = null;
-    }
-    recv.active = false;
-    recv.mode = null;
-    document.getElementById('btnScan').innerText = "📷 摄像头";
-    document.getElementById('btnScreen').innerText = "🖥️ 屏幕录制";
-    document.getElementById('reader').innerHTML = '<p class="text-slate-500 text-xs italic">等待启动扫描...</p>';
-}
+function handleFountainPacket(raw) {
+    if (!recv.active || recv.isFinishing) return;
+    const p = raw.split('|');
+    if (p.length < 5) return;
+    const [tid, seed, total, b64, meta] = [p[0], parseInt(p[1]), parseInt(p[2]), p[3], p[4]];
 
-// 4. 通用解码逻辑处理
-function handleDecoded(text) {
-    const p = text.split('|');
-    if(p.length < 5) return;
-    
-    const [tid, fullFileName, total, idx, data] = [p[0], p[1], parseInt(p[2]), parseInt(p[3]), p[4]];
-    
-    // 初始化新任务
-    if(tid !== recv.tid) {
-        recv.tid = tid; recv.total = total; recv.received = {}; recv.startTime = Date.now();
-        recv.fileName = fullFileName;
-        recv.contentType = p[5] === 'text' ? 'text' : 'file';
+    if (recv.tid !== tid) {
+        recv.tid = tid; recv.total = total; recv.solved = {}; recv.queue = [];
+        recv.startTime = Date.now(); recv.isFinishing = false;
+        const [n, s, contentType] = meta.split(':');
+        recv.fileName = decodeURIComponent(n); recv.fileSize = parseInt(s);
+        recv.contentType = contentType === 'text' ? 'text' : 'file';
+        recv.currentChunkSize = Utils.b2u(b64).length; // 动态识别块大小
+        document.getElementById('recvProgress').classList.remove('hidden');
+        document.getElementById('recvName').innerText = recv.contentType === 'text' ? '文本消息' : recv.fileName;
         document.getElementById('successCard').classList.add('hidden');
         document.getElementById('receivedText').value = '';
         document.getElementById('dlBtn').onclick = null;
-        document.getElementById('taskInfo').classList.remove('hidden');
-        document.getElementById('recvFileName').innerText = recv.contentType === 'text' ? '文本消息' : fullFileName;
-        document.getElementById('recvGrid').innerHTML = '';
-        for(let i=0; i<total; i++) {
-            const d = document.createElement('div'); d.id = `dot-${i}`; d.className = 'dot';
-            document.getElementById('recvGrid').appendChild(d);
+    }
+
+    if (Object.keys(recv.solved).length < recv.total) {
+        processPacket(seed, total, Utils.b2u(b64));
+    }
+}
+
+function processPacket(seed, L, data) {
+    if (recv.isFinishing) return;
+    const rng = Utils.PRNG(seed);
+    const d = Math.min(L, Utils.getDegree(L, rng));
+    const idxs = [];
+    while (idxs.length < d) {
+        let x = Math.floor(rng() * L);
+        if (!idxs.includes(x)) idxs.push(x);
+    }
+
+    if (L === 1) {
+        if (!recv.solved[0]) {
+            recv.solved[0] = data;
+        }
+        updateRecvUI(); // 确保即便已存在也触发一次UI检查，以防万一
+        return;
+    }
+
+    let curData = data;
+    let curIdxs = idxs.sort((a, b) => a - b);
+    for (let i = 0; i < curIdxs.length; i++) {
+        const idx = curIdxs[i];
+        if (recv.solved[idx]) { Utils.xor(curData, recv.solved[idx]); curIdxs.splice(i, 1); i--; }
+    }
+    if (curIdxs.length === 0) return;
+
+    for (let item of recv.queue) {
+        if (curIdxs.length === 0) break;
+        if (item.idxs[0] === curIdxs[0]) {
+            Utils.xor(curData, item.u8);
+            curIdxs = xorIdxLists(curIdxs, item.idxs);
+        } else if (item.idxs[0] > curIdxs[0]) break;
+    }
+
+    if (curIdxs.length > 0) {
+        recv.queue.push({ idxs: curIdxs, u8: curData });
+        recv.queue.sort((a, b) => a.idxs[0] - b.idxs[0]);
+    }
+
+    let foundNew = true;
+    while (foundNew) {
+        foundNew = false;
+        for (let i = 0; i < recv.queue.length; i++) {
+            if (recv.queue[i].idxs.length === 1) {
+                const sIdx = recv.queue[i].idxs[0];
+                const sData = recv.queue[i].u8;
+                recv.solved[sIdx] = sData;
+                recv.queue.splice(i, 1);
+                foundNew = true;
+                recv.queue.forEach(it => {
+                    if (it.idxs.includes(sIdx)) { Utils.xor(it.u8, sData); it.idxs = it.idxs.filter(id => id !== sIdx); }
+                });
+                break;
+            }
         }
     }
-    
-    // 填充数据帧
-    if(!recv.received[idx]) {
-        recv.received[idx] = data;
-        const dot = document.getElementById(`dot-${idx}`);
-        if(dot) dot.classList.add('received');
-        updateMissingUI();
-        if(Object.keys(recv.received).length === total) finalize();
+    updateRecvUI();
+}
+
+function xorIdxLists(a, b) {
+    const s = new Set(a);
+    b.forEach(x => s.has(x) ? s.delete(x) : s.add(x));
+    return Array.from(s).sort((n1, n2) => n1 - n2);
+}
+
+function updateRecvUI() {
+    if (recv.total <= 0) return;
+    const done = Object.keys(recv.solved).length;
+    // 队列保留的是已消元的独立方程，也属于有效数据；连锁解码只改变
+    // 它们的还原状态，不应让接收进度突然跳跃。重复/相关数据不增加秩。
+    const rank = Math.min(recv.total, done + recv.queue.length);
+    const pct = done >= recv.total ? 100 : Math.min(99, Math.floor((rank / recv.total) * 100));
+    document.getElementById('progressBar').style.width = pct + '%';
+    document.getElementById('pctText').innerText = pct;
+    document.getElementById('recvRank').innerText = `有效数据: ${rank} / ${recv.total} · 已还原: ${done} / ${recv.total}`;
+
+    if (done >= recv.total) finalizeRecv();
+}
+
+function finalizeRecv() {
+    if (recv.isFinishing) return;
+    recv.isFinishing = true;
+    recv.active = false;
+    if(recv.stream) { recv.stream.getTracks().forEach(t => t.stop()); recv.stream = null; }
+
+    const finalU8 = new Uint8Array(recv.fileSize);
+    for (let i = 0; i < recv.total; i++) {
+        const start = i * recv.currentChunkSize;
+        if (start < recv.fileSize) {
+            const len = Math.min(recv.currentChunkSize, recv.fileSize - start);
+            if (recv.solved[i]) finalU8.set(recv.solved[i].slice(0, len), start);
+        }
     }
-}
 
-function updateMissingUI() {
-    const missing = [];
-    for(let i=0; i<recv.total; i++) { if(!recv.received[i]) missing.push(i + 1); }
-    document.getElementById('recvStats').innerText = `${Object.keys(recv.received).length}/${recv.total}`;
-    const listEl = document.getElementById('missingList');
-    if(missing.length === 0) listEl.innerHTML = '<span class="text-emerald-500 font-bold">同步完成！</span>';
-    else listEl.innerHTML = missing.map(m => `<span class="missing-chip" onclick="requestFrame(${m-1})">${m}</span>`).join('');
-}
-
-function finalize() {
-    stopAllScanning();
-    let b64 = ""; for(let i=0; i<recv.total; i++) b64 += recv.received[i];
-    const bytes = new Uint8Array(atob(b64).split("").map(c=>c.charCodeAt(0)));
     document.getElementById('successCard').classList.remove('hidden');
     const isText = recv.contentType === 'text';
-    const text = isText ? new TextDecoder().decode(bytes) : '';
+    const text = isText ? new TextDecoder().decode(finalU8) : '';
     // 仅在完整接收后暂存，切换到发送时一次性载入，保留后续手动编辑。
-    recv.pendingSend = { contentType: recv.contentType, fileName: recv.fileName, text, rawData: isText ? null : b64 };
+    recv.pendingSend = { contentType: recv.contentType, fileName: recv.fileName, text, rawData: isText ? null : finalU8 };
     document.getElementById('textResult').classList.toggle('hidden', !isText);
     document.getElementById('dlBtn').classList.toggle('hidden', isText);
     document.getElementById('copyStatus').textContent = '';
     if (isText) {
-        document.getElementById('res-name-full').innerText = '文本接收完成';
+        document.getElementById('finInfo').innerText = '文本接收完成';
         document.getElementById('receivedText').value = text;
         return;
     }
-    const blob = new Blob([bytes]);
-    document.getElementById('res-name-full').innerText = "传输成功: " + recv.fileName;
+    const blob = new Blob([finalU8], { type: 'application/octet-stream' });
+    document.getElementById('finInfo').innerText = `${recv.fileName} (${(recv.fileSize/1024).toFixed(1)} KB)`;
     document.getElementById('dlBtn').onclick = () => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-        a.download = recv.fileName;
-        a.click();
+        a.download = recv.fileName; a.click();
     };
 }
 
@@ -327,24 +442,20 @@ async function copyReceivedText() {
     }
 }
 
-/* --------- 其他 UI 逻辑 --------- */
+/* --------- UI 基础逻辑 --------- */
 function loadReceivedForSending() {
     const content = recv.pendingSend;
     if (!content) return;
-    clearInterval(state.timer);
-    state.timer = null;
-    state.isSending = false;
-    state.isPaused = false;
-    state.frameIdx = 0;
-    state.chunks = [];
-    document.getElementById('playerBox').classList.add('hidden');
+    stopSending();
+    sender.timer = null;
+    sender.chunks = [];
     resetFile();
     document.getElementById('inputText').value = content.text;
     if (content.contentType !== 'text') {
-        state.rawData = content.rawData;
-        state.fileName = content.fileName;
-        document.getElementById('f-name').innerText = content.fileName;
-        document.getElementById('fileCard').classList.remove('hidden');
+        sender.rawData = content.rawData;
+        sender.fileName = content.fileName;
+        document.getElementById('fileName').innerText = content.fileName;
+        document.getElementById('fileInfo').classList.remove('hidden');
     }
     recv.pendingSend = null;
 }
@@ -353,36 +464,32 @@ function switchTab(t) {
     if (t === 'send') loadReceivedForSending();
     document.getElementById('panel-send').classList.toggle('hidden', t!=='send');
     document.getElementById('panel-receive').classList.toggle('hidden', t!=='receive');
-    const ts = document.getElementById('tab-s');
-    const tr = document.getElementById('tab-r');
-    if(t === 'send') {
-        ts.className = 'px-6 py-2 rounded-xl bg-white shadow-sm text-blue-600';
-        tr.className = 'px-6 py-2 rounded-xl text-slate-500';
-    } else {
-        tr.className = 'px-6 py-2 rounded-xl bg-white shadow-sm text-blue-600';
-        ts.className = 'px-6 py-2 rounded-xl text-slate-500';
-    }
+    document.getElementById('tab-s').className = t==='send' ? 'flex-1 py-2 rounded-xl tab-active' : 'flex-1 py-2 rounded-xl text-slate-500';
+    document.getElementById('tab-r').className = t==='receive' ? 'flex-1 py-2 rounded-xl tab-active' : 'flex-1 py-2 rounded-xl text-slate-500';
+    if(t === 'send') { recv.active = false; if(recv.stream) recv.stream.getTracks().forEach(t=>t.stop()); }
 }
-
-function requestFrame(i) { if(state.isSending) { state.frameIdx = i; state.isPaused = true; renderFrame(); } }
-function manualSeek(val) { state.frameIdx = parseInt(val); state.isPaused = true; renderFrame(); }
-function step(d) { state.isPaused = true; state.frameIdx = (state.frameIdx + d + state.chunks.length) % state.chunks.length; renderFrame(); }
-function togglePause() { state.isPaused = !state.isPaused; }
-function resetFile() { state.rawData = null; state.fileName = ""; document.getElementById('fileCard').classList.add('hidden'); document.getElementById('fileInput').value = ''; }
 
 document.getElementById('fileInput').onchange = (e) => {
     const f = e.target.files[0]; if(!f) return;
-    state.fileName = f.name;
+    sender.fileName = f.name;
     const r = new FileReader();
     r.onload = (ev) => {
-        let bin = new Uint8Array(ev.target.result);
-        let s = ''; for(let i=0; i<bin.length; i++) s += String.fromCharCode(bin[i]);
-        state.rawData = btoa(s);
-        document.getElementById('f-name').innerText = f.name;
-        document.getElementById('fileCard').classList.remove('hidden');
+        sender.rawData = new Uint8Array(ev.target.result);
+        document.getElementById('fileInfo').classList.remove('hidden');
+        document.getElementById('fileName').innerText = f.name;
     };
     r.readAsArrayBuffer(f);
 };
+
+function resetFile() {
+    sender.rawData = null;
+    sender.fileName = '';
+    document.getElementById('fileInfo').classList.add('hidden');
+    document.getElementById('fileInput').value = '';
+}
+
+// 初始化
+initSender();
 </script>
 </body>
 </html>

@@ -12,7 +12,6 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
 RELEASE = ROOT / "release"
-SOURCES = ("index.html", "airscan-fountain.html")
 SCRIPT = re.compile(r"<script\b(?P<attrs>[^>]*)>(?P<body>.*?)</script\s*>", re.I | re.S)
 
 
@@ -64,21 +63,14 @@ def build_html(source, dependencies):
 
 
 def main():
-    dependencies = {}
-    outputs = []
     try:
-        # Download fresh dependencies each run; share them between both pages.
-        # Convert both pages before replacing any release file.
-        for name in SOURCES:
-            print(f"Building {name}")
-            html = build_html(ROOT / name, dependencies)
-            outputs.append((RELEASE / f"{Path(name).stem}-embedded.html", html))
+        html = build_html(ROOT / "index.html", {})
         RELEASE.mkdir(exist_ok=True)
-        for target, html in outputs:
-            temporary = target.with_suffix(".html.tmp")
-            temporary.write_text(html, encoding="utf-8", newline="\n")
-            temporary.replace(target)
-            print(f"Created release/{target.name} ({target.stat().st_size:,} bytes)")
+        target = RELEASE / "index-embedded.html"
+        temporary = target.with_suffix(".html.tmp")
+        temporary.write_text(html, encoding="utf-8", newline="\n")
+        temporary.replace(target)
+        print(f"Created release/{target.name} ({target.stat().st_size:,} bytes)")
     except (OSError, URLError, UnicodeError, ValueError) as exc:
         print(f"Build failed: {exc}", file=sys.stderr)
         return 1
